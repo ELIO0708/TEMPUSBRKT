@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.5, user-scalable=yes">
+    <title>早餐同步登記 · 含早/加購</title>
+    <!-- Firebase SDK (若未設定則使用本機) -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+        }
+        body {
+            background: #f5efe8;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 16px;
+        }
+        .card {
+            max-width: 950px;
+            width: 100%;
+            background: #fffaf4;
+            border-radius: 32px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.08), 0 8px 20px rgba(0,0,0,0.06);
+            padding: 28px 24px;
+            border: 1px solid #f0e3d5;
+        }
+        h1 {
+            font-size: 1.9rem;
+            font-weight: 500;
+            color: #4a3729;
+            margin-top: 0;
+            margin-bottom: 16px;
+            border-left: 8px solid #c8a88b;
+            padding-left: 20px;
+        }
+        /* 統計卡片 */
+        .stats-card {
+            background: #e9dbcf;
+            border-radius: 40px;
+            padding: 20px 25px;
+            margin-bottom: 25px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: inset 0 2px 6px #fff6ed, 0 8px 12px rgba(120,80,50,0.12);
+            border: 1px solid #dac1ae;
+        }
+        .stats-today {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: #3b281d;
+            background: #ffffffb3;
+            border-radius: 60px;
+            padding: 8px 24px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .stats-breakdown {
+            font-size: 1rem;
+            color: #4f3a2a;
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+        .stats-breakdown span {
+            background: #d4bbaa;
+            border-radius: 40px;
+            padding: 6px 18px;
+            color: #2b1f17;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+        .sync-badge {
+            background: #bda791;
+            color: #2c1d12;
+            border-radius: 40px;
+            padding: 5px 15px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .sync-badge.ok { background: #a7c0a7; }
+        .sync-badge.warn { background: #e4c7a2; }
+
+        .step {
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: #b28962;
+            font-weight: 500;
+            margin-top: 24px;
+            margin-bottom: 10px;
+        }
+        .section {
+            background: #fffcf8;
+            border-radius: 24px;
+            padding: 18px 20px;
+            margin-bottom: 20px;
+            border: 1px solid #f5e1d2;
+            box-shadow: inset 0 1px 4px #fffefc, 0 4px 8px rgba(0,0,0,0.02);
+        }
+        .date-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px 18px;
+            margin: 10px 0 5px;
+        }
+        .date-option {
+            background: #f9efe7;
+            border-radius: 40px;
+            padding: 10px 20px;
+            border: 1px solid #e9d5c4;
+            transition: all 0.15s;
+        }
+        .date-option:hover {
+            background: #f3e4d9;
+            border-color: #c9a787;
+        }
+        .date-option input {
+            margin-right: 10px;
+            accent-color: #b87e54;
+            transform: scale(1.1);
+            vertical-align: middle;
+        }
+        .date-option label {
+            font-size: 1.1rem;
+            font-weight: 500;
+            color: #3f2e1f;
+            vertical-align: middle;
+            cursor: pointer;
+        }
+        .date-hint {
+            font-size: 0.85rem;
+            color: #9f7c5f;
+            margin-top: 8px;
+            margin-left: 5px;
+        }
+
+        /* 人數輸入區：含早與加購分開 */
+        .people-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 30px;
+            margin-top: 10px;
+        }
+        .people-col {
+            flex: 1 1 200px;
+            background: #f9f2ea;
+            border-radius: 30px;
+            padding: 16px 20px;
+        }
+        .people-col h4 {
+            margin: 0 0 15px 5px;
+            color: #5f4433;
+            font-weight: 500;
+            font-size: 1.1rem;
+            border-bottom: 2px dotted #dabd9e;
+            padding-bottom: 5px;
+        }
+        .input-field {
+            margin-bottom: 15px;
+        }
+        .input-field label {
+            display: block;
+            font-size: 0.85rem;
+            color: #7c6050;
+            margin-bottom: 4px;
+            font-weight: 500;
+        }
+        .input-field input {
+            width: 100%;
+            padding: 12px 16px;
+            border: 1.5px solid #eadaca;
+            border-radius: 30px;
+            font-size: 1rem;
+            background: white;
+            transition: 0.15s;
+        }
+        .input-field input:focus {
+            border-color: #b87e54;
+            outline: none;
+            background: #fffefb;
+            box-shadow: 0 0 0 4px #f5e2d4;
+        }
+        .input-field input[type=number] {
+            -moz-appearance: textfield;
+        }
+        .input-field input[type=number]::-webkit-inner-spin-button {
+            opacity: 0.5;
+        }
+        .button-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            margin: 25px 0 15px;
+            align-items: center;
+        }
+        .btn {
+            border: none;
+            background: #dbbca2;
+            color: #2b1e14;
+            font-weight: 600;
+            padding: 14px 28px;
+            border-radius: 60px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: 0.12s;
+            box-shadow: 0 8px 12px rgba(150, 110, 80, 0.15);
+            border: 1px solid #efdac8;
+            flex: 1 1 auto;
+            min-width: 170px;
+            letter-spacing: 0.8px;
+        }
+        .btn:hover {
+            background: #cfab8a;
+            transform: scale(0.98);
+            box-shadow: 0 4px 8px rgba(130, 90, 60, 0.2);
+            border-color: #b88d68;
+        }
+        .btn-secondary {
+            background: #ede0d6;
+            color: #4f3c2e;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.05);
+            border: 1px solid #dacbbc;
+        }
+        .btn-secondary:hover {
+            background: #e2d1c2;
+        }
+        .btn-small {
+            padding: 8px 18px;
+            font-size: 0.9rem;
+            min-width: unset;
+        }
+
+        .record-table {
+            margin: 24px 0 16px;
+            border-radius: 24px;
+            overflow-x: auto;
+            border: 1px solid #eddacb;
+            background: #fffcf5;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.9rem;
+            min-width: 700px;
+        }
+        th {
+            background: #e7d5c6;
+            color: #3b2c1f;
+            font-weight: 600;
+            padding: 14px 8px;
+        }
+        td {
+            padding: 12px 8px;
+            border-bottom: 1px solid #f5e1d2;
+            color: #2d221b;
+        }
+        .delete-btn {
+            background: none;
+            border: none;
+            font-size: 1.2rem;
+            cursor: pointer;
+            color: #b45f4a;
+            padding: 0 6px;
+        }
+        .delete-btn:hover {
+            color: #a13b2a;
+        }
+        .empty-message {
+            text-align: center;
+            color: #b5957c;
+            padding: 30px 10px;
+            font-style: italic;
+            background: #fffaf2;
+        }
+        .footer-bar {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 20px;
+            gap: 16px;
+        }
+        .badge {
+            background: #c8a88b;
+            color: #2f231b;
+            border-radius: 40px;
+            padding: 4px 14px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .note {
+            font-size: 0.9rem;
+            color: #a48268;
+            background: #fcf2e9;
+            border-radius: 40px;
+            padding: 6px 16px;
+        }
+        .data-location {
+            font-size: 0.8rem;
+            color: #7c5a40;
+            background: #f0e5dc;
+            border-radius: 20px;
+            padding: 4px 12px;
+            display: inline-block;
+            margin-left: 10px;
+        }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>🍳 早餐登記 (含早/加購)</h1>
+
+    <!-- 即時統計卡片 (今日) -->
+    <div class="stats-card">
+        <div class="stats-today" id="todayTotal">0 人</div>
+        <div class="stats-breakdown">
+            <span id="todayAdults">👤 含早 0</span>
+            <span id="todayChildren">🧒 含早 0</span>
+            <span id="todayExtra">➕ 加購 0</span>
+        </div>
+        <div class="sync-badge" id="syncStatus">💾 本機模式</div>
+    </div>
+    <!-- 資料儲存位置提示 -->
+    <div style="margin-bottom:10px; text-align:right">
+        <span class="data-location" id="dataLocation">📁 資料儲存: 瀏覽器本機</span>
+    </div>
+
+    <!-- 步驟一：選擇日期 -->
+    <div class="step">❶ 選擇入住日期 (可複選)</div>
+    <div class="section">
+        <div id="dateCheckboxes" class="date-grid"></div>
+        <div class="date-hint">⚡ 可複選 — 住幾天就勾幾天</div>
+    </div>
+
+    <!-- 步驟二：房號 -->
+    <div class="step">❷ 輸入房號</div>
+    <div class="section">
+        <div class="input-field" style="max-width:300px">
+            <label>🛏️ 房號</label>
+            <input type="text" id="roomInput" placeholder="例：305" autocomplete="off">
+        </div>
+    </div>
+
+    <!-- 步驟三：人數 (區分含早與加購) -->
+    <div class="step">❸ 早餐人數 (含早 / 加購)</div>
+    <div class="section">
+        <div class="people-grid">
+            <!-- 含早人數 -->
+            <div class="people-col">
+                <h4>🏷️ 含早餐人數</h4>
+                <div class="input-field">
+                    <label>👤 大人 (含早)</label>
+                    <input type="number" id="includedAdults" min="0" value="0" step="1">
+                </div>
+                <div class="input-field">
+                    <label>🧒 小孩 (含早)</label>
+                    <input type="number" id="includedChildren" min="0" value="0" step="1">
+                </div>
+            </div>
+            <!-- 加購人數 -->
+            <div class="people-col">
+                <h4>➕ 額外加購早餐</h4>
+                <div class="input-field">
+                    <label>👤 加購大人</label>
+                    <input type="number" id="extraAdults" min="0" value="0" step="1">
+                </div>
+                <div class="input-field">
+                    <label>🧒 加購小孩</label>
+                    <input type="number" id="extraChildren" min="0" value="0" step="1">
+                </div>
+            </div>
+        </div>
+        <p style="margin:10px 0 0 10px; font-size:0.9rem; color:#8f6e54;">🔹 總早餐份數 = 含早 + 加購</p>
+    </div>
+
+    <!-- 操作按鈕 -->
+    <div class="button-group">
+        <button class="btn" id="addBtn">➕ 加入登記列表</button>
+        <button class="btn btn-secondary btn-small" id="clearFormBtn">🗑️ 清除表單 (日期/房號/人數)</button>
+    </div>
+
+    <!-- 已登記列表 -->
+    <div style="margin-top: 30px;">
+        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px;">
+            <span class="badge" id="recordCount">0 筆記錄</span>
+            <span class="note">⬇️ 點擊 ✕ 可刪除單筆</span>
+        </div>
+        <div class="record-table">
+            <table>
+                <thead>
+                <tr>
+                    <th>房號</th>
+                    <th>日期</th>
+                    <th>含早大人</th>
+                    <th>含早小孩</th>
+                    <th>加購大人</th>
+                    <th>加購小孩</th>
+                    <th>總人數</th>
+                    <th style="width:50px"></th>
+                </tr>
+                </thead>
+                <tbody id="recordTableBody">
+                <tr><td colspan="8" class="empty-message">尚無登記，請新增記錄</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 底部按鈕 -->
+        <div class="footer-bar">
+            <button class="btn btn-secondary" id="clearAllBtn">🗑️ 清空所有記錄</button>
+            <button class="btn" id="exportBtn">📥 匯出 Excel (依日期排序)</button>
+        </div>
+        <p style="font-size:0.8rem; color:#b5957c; margin-top:12px;">* CSV 會以「日期優先」排序，每天同一個日期下顯示所有房號。</p>
+    </div>
+</div>
+
+<script>
+    (function() {
+        // ========== Firebase 設定 (請填入您的 Config) ==========
+        const firebaseConfig = {
+  apiKey: "AIzaSyCYfXfdKNR1yFyAyRSxg9DPGS5Zhi2sA0k",
+  authDomain: "tempus-bf-data.firebaseapp.com",
+  databaseURL: "https://tempus-bf-data-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "tempus-bf-data",
+  storageBucket: "tempus-bf-data.firebasestorage.app",
+  messagingSenderId: "908071964046",
+  appId: "1:908071964046:web:1d236798631091544be8df",
+  measurementId: "G-Q06465NJYR"
+};
+
+
+        let firebaseEnabled = false;
+        let dbRef = null;
+        let skipSync = false; // 防止迴圈
+
+        // 嘗試初始化 Firebase
+        try {
+            if (firebaseConfig.apiKey && firebaseConfig.apiKey !== "請填入您的APIKey") {
+                firebase.initializeApp(firebaseConfig);
+                dbRef = firebase.database().ref('breakfastRecordsV2'); // 使用新版路徑，避免與舊資料衝突
+                firebaseEnabled = true;
+                document.getElementById('syncStatus').innerHTML = '☁️ 雲端同步中';
+                document.getElementById('syncStatus').className = 'sync-badge ok';
+                document.getElementById('dataLocation').innerText = '📁 資料儲存: Firebase 雲端';
+            } else {
+                // 本機模式，嘗試讀取 localStorage (新版資料)
+                const saved = localStorage.getItem('breakfastRecordsV2');
+                if (saved) {
+                    try {
+                        records = JSON.parse(saved);
+                    } catch (e) {}
+                }
+                document.getElementById('syncStatus').innerHTML = '💾 本機模式';
+                document.getElementById('syncStatus').className = 'sync-badge warn';
+                document.getElementById('dataLocation').innerText = '📁 資料儲存: 瀏覽器本機';
+            }
+        } catch (e) {
+            console.warn('Firebase 初始化失敗', e);
+            document.getElementById('syncStatus').innerHTML = '⚠️ 本機模式 (同步失敗)';
+        }
+
+        // ========== 資料結構 ==========
+        // records: 陣列，每個物件包含 { room, date, includedAdults, includedChildren, extraAdults, extraChildren }
+        let records = [];
+
+        // 儲存函數 (寫入 Firebase 或 localStorage)
+        function persistRecords() {
+            if (firebaseEnabled && dbRef) {
+                skipSync = true;
+                dbRef.set(records, (error) => {
+                    if (error) console.warn('Firebase 寫入失敗', error);
+                    skipSync = false;
+                });
+            } else {
+                localStorage.setItem('breakfastRecordsV2', JSON.stringify(records));
+            }
+        }
+
+        // Firebase 監聽
+        if (firebaseEnabled && dbRef) {
+            dbRef.on('value', (snapshot) => {
+                if (skipSync) return;
+                const val = snapshot.val();
+                if (val && Array.isArray(val)) {
+                    records = val;
+                } else if (val === null) {
+                    records = [];
+                } else {
+                    return;
+                }
+                renderTable();
+                updateTodayStats();
+            }, (error) => {
+                console.warn('Firebase 監聽錯誤', error);
+            });
+        }
+
+        // ========== DOM 元素 ==========
+        const dateContainer = document.getElementById('dateCheckboxes');
+        const roomInput = document.getElementById('roomInput');
+        const includedAdults = document.getElementById('includedAdults');
+        const includedChildren = document.getElementById('includedChildren');
+        const extraAdults = document.getElementById('extraAdults');
+        const extraChildren = document.getElementById('extraChildren');
+        const addBtn = document.getElementById('addBtn');
+        const clearFormBtn = document.getElementById('clearFormBtn');
+        const recordTableBody = document.getElementById('recordTableBody');
+        const recordCountSpan = document.getElementById('recordCount');
+        const clearAllBtn = document.getElementById('clearAllBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const todayTotalSpan = document.getElementById('todayTotal');
+        const todayAdultsSpan = document.getElementById('todayAdults');
+        const todayChildrenSpan = document.getElementById('todayChildren');
+        const todayExtraSpan = document.getElementById('todayExtra');
+
+        // ========== 工具函式 ==========
+        function formatDate(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}/${m}/${d}`;  // 改為斜線格式，符合您的要求
+        }
+        function getTodayString() { return formatDate(new Date()); }
+
+        // 產生未來五天日期
+        function generateFutureDates() {
+            const today = new Date();
+            const year = today.getFullYear();
+            const month = today.getMonth();
+            const day = today.getDate();
+            let html = '';
+            for (let i = 0; i < 6; i++) {
+                const d = new Date(year, month, day + i);
+                const dateStr = formatDate(d);
+                const weekdays = ['日','一','二','三','四','五','六'];
+                const wd = weekdays[d.getDay()];
+                html += `<div class="date-option">
+                    <input type="checkbox" id="date_${i}" value="${dateStr}">
+                    <label for="date_${i}">${dateStr} (${wd})</label>
+                </div>`;
+            }
+            dateContainer.innerHTML = html;
+        }
+
+        // 取得勾選日期
+        function getSelectedDates() {
+            const cbs = dateContainer.querySelectorAll('input[type=checkbox]');
+            return Array.from(cbs).filter(cb => cb.checked).map(cb => cb.value);
+        }
+
+        // 清除日期勾選
+        function clearDateSelections() {
+            dateContainer.querySelectorAll('input[type=checkbox]').forEach(cb => cb.checked = false);
+        }
+
+        // 清除整個表單 (日期、房號、人數)
+        function clearEntireForm() {
+            clearDateSelections();
+            roomInput.value = '';
+            includedAdults.value = 1;
+            includedChildren.value = 0;
+            extraAdults.value = 0;
+            extraChildren.value = 0;
+        }
+
+        // 更新今日統計
+        function updateTodayStats() {
+            const today = getTodayString();
+            let totalIncludedAdults = 0, totalIncludedChildren = 0, totalExtraAdults = 0, totalExtraChildren = 0;
+            records.forEach(r => {
+                if (r.date === today) {
+                    totalIncludedAdults += r.includedAdults || 0;
+                    totalIncludedChildren += r.includedChildren || 0;
+                    totalExtraAdults += r.extraAdults || 0;
+                    totalExtraChildren += r.extraChildren || 0;
+                }
+            });
+            const totalPeople = totalIncludedAdults + totalIncludedChildren + totalExtraAdults + totalExtraChildren;
+            const totalExtra = totalExtraAdults + totalExtraChildren;
+            todayTotalSpan.innerText = totalPeople + ' 人';
+            todayAdultsSpan.innerText = `👤 含早 ${totalIncludedAdults}`;
+            todayChildrenSpan.innerText = `🧒 含早 ${totalIncludedChildren}`;
+            todayExtraSpan.innerText = `➕ 加購 ${totalExtra}`;
+        }
+
+        // 新增記錄
+        function addRecordsFromForm() {
+            const room = roomInput.value.trim();
+            if (!room) { alert('請輸入房號'); return; }
+
+            const incAdults = parseInt(includedAdults.value, 10) || 0;
+            const incChildren = parseInt(includedChildren.value, 10) || 0;
+            const extAdults = parseInt(extraAdults.value, 10) || 0;
+            const extChildren = parseInt(extraChildren.value, 10) || 0;
+
+            // 至少有一人吃早餐
+            if (incAdults + incChildren + extAdults + extChildren === 0) {
+                alert('至少有一位大人或小孩用早餐'); return;
+            }
+
+            const selectedDates = getSelectedDates();
+            if (selectedDates.length === 0) { alert('請至少選擇一個日期'); return; }
+
+            // 產生新記錄
+            selectedDates.forEach(date => {
+                records.push({
+                    room,
+                    date,
+                    includedAdults: incAdults,
+                    includedChildren: incChildren,
+                    extraAdults: extAdults,
+                    extraChildren: extChildren
+                });
+            });
+
+            persistRecords();
+
+            // 若無 Firebase，立即重繪；若有 Firebase，等待監聽更新也可先樂觀更新
+            if (!firebaseEnabled) {
+                renderTable();
+                updateTodayStats();
+            } else {
+                renderTable();
+                updateTodayStats();
+            }
+        }
+
+        // 渲染表格
+        function renderTable() {
+            if (records.length === 0) {
+                recordTableBody.innerHTML = `<tr><td colspan="8" class="empty-message">尚無登記，請新增記錄</td></tr>`;
+            } else {
+                let html = '';
+                records.forEach((rec, idx) => {
+                    const total = (rec.includedAdults||0) + (rec.includedChildren||0) + (rec.extraAdults||0) + (rec.extraChildren||0);
+                    html += `<tr>
+                        <td>${rec.room}</td>
+                        <td>${rec.date}</td>
+                        <td>${rec.includedAdults||0}</td>
+                        <td>${rec.includedChildren||0}</td>
+                        <td>${rec.extraAdults||0}</td>
+                        <td>${rec.extraChildren||0}</td>
+                        <td>${total}</td>
+                        <td><button class="delete-btn" data-index="${idx}">✕</button></td>
+                    </tr>`;
+                });
+                recordTableBody.innerHTML = html;
+            }
+            recordCountSpan.innerText = `${records.length} 筆記錄`;
+            updateTodayStats();
+        }
+
+        // 刪除單筆
+        function deleteRecord(index) {
+            if (index >= 0 && index < records.length) {
+                records.splice(index, 1);
+                persistRecords();
+                renderTable(); // 樂觀更新
+            }
+        }
+
+        // 清空所有
+        function clearAllRecords() {
+            if (records.length > 0 && confirm('確定清空所有記錄？')) {
+                records = [];
+                persistRecords();
+                renderTable();
+            }
+        }
+
+        // ========== 新的匯出函數：日期優先格式 ==========
+        function exportToCSV() {
+            if (records.length === 0) { alert('沒有記錄可匯出'); return; }
+            
+            // 1. 複製 records 並依照日期排序（由小到大）
+            const sortedRecords = [...records].sort((a, b) => {
+                // 將日期字串轉為可比較格式 (YYYY/MM/DD)
+                const dateA = a.date.split('/').map(Number);
+                const dateB = b.date.split('/').map(Number);
+                // 先比年
+                if (dateA[0] !== dateB[0]) return dateA[0] - dateB[0];
+                // 再比月
+                if (dateA[1] !== dateB[1]) return dateA[1] - dateB[1];
+                // 最後比日
+                return dateA[2] - dateB[2];
+            });
+            
+            // 2. 準備 CSV 內容
+            const headers = ['日期', '房號', '含早大人', '含早小孩', '加購大人', '加購小孩', '總人數'];
+            let csv = "\uFEFF"; // 加入 BOM 讓 Excel 正確顯示中文
+            
+            let currentDate = '';
+            
+            // 3. 逐筆寫入，同日期只顯示一次日期
+            sortedRecords.forEach((r, index) => {
+                const total = (r.includedAdults||0) + (r.includedChildren||0) + (r.extraAdults||0) + (r.extraChildren||0);
+                
+                // 如果遇到新的日期，加入標題列（除了第一筆資料前不加空行）
+                if (r.date !== currentDate) {
+                    // 如果不是第一筆資料，在日期區塊前加一個空行（讓視覺更清楚）
+                    if (currentDate !== '') {
+                        csv += '\n';  // 日期區塊之間空一行
+                    }
+                    
+                    // 加入日期標題列
+                    csv += headers.join(',') + '\n';
+                    currentDate = r.date;
+                }
+                
+                // 建立資料列
+                const row = [
+                    r.date,           // 日期
+                    r.room,           // 房號
+                    r.includedAdults||0,
+                    r.includedChildren||0,
+                    r.extraAdults||0,
+                    r.extraChildren||0,
+                    total
+                ];
+                
+                // 處理特殊字元（逗號、引號）
+                const escapedRow = row.map(cell => {
+                    if (typeof cell === 'string' && (cell.includes(',') || cell.includes('"'))) {
+                        return `"${cell.replace(/"/g, '""')}"`;
+                    }
+                    return cell;
+                }).join(',');
+                
+                csv += escapedRow + '\n';
+            });
+            
+            // 4. 產生下載
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `早餐登記_${new Date().toISOString().slice(0,10)}.csv`;
+            link.click();
+            URL.revokeObjectURL(link.href);
+        }
+
+        // ========== 事件綁定 ==========
+        addBtn.addEventListener('click', addRecordsFromForm);
+        clearFormBtn.addEventListener('click', clearEntireForm);
+        clearAllBtn.addEventListener('click', clearAllRecords);
+        exportBtn.addEventListener('click', exportToCSV);
+
+        recordTableBody.addEventListener('click', (e) => {
+            if (e.target.classList.contains('delete-btn')) {
+                const idx = e.target.getAttribute('data-index');
+                if (idx !== null) deleteRecord(parseInt(idx, 10));
+            }
+        });
+
+        // 防止 Enter 提交
+        [roomInput, includedAdults, includedChildren, extraAdults, extraChildren].forEach(input => {
+            input.addEventListener('keypress', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+        });
+
+        // ========== 初始化 ==========
+        generateFutureDates();
+        if (!firebaseEnabled) {
+            renderTable();
+        } else {
+            records = [];
+            renderTable();
+        }
+        updateTodayStats();
+    })();
+</script>
+<!-- 說明：若要跨裝置同步，請至 Firebase 建立專案並將 config 填入上方 -->
+</body>
+</html>
